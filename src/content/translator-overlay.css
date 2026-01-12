@@ -1,0 +1,173 @@
+/* Translator Overlay Styles */
+.bs-translator-overlay {
+  position: absolute;
+  z-index: 10000;
+  background: white;
+  border: 2px solid #ffc107;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  min-width: 300px;
+  max-width: 500px;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  font-size: 14px;
+  animation: bs-translator-fade-in 0.2s ease-out;
+}
+
+@keyframes bs-translator-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.bs-translator-overlay-content {
+  padding: 16px;
+}
+
+.bs-translator-overlay-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e0e0e0;
+}
+
+.bs-translator-jargon {
+  font-weight: 600;
+  color: #333;
+  font-style: italic;
+}
+
+.bs-translator-close {
+  background: none;
+  border: none;
+  font-size: 24px;
+  line-height: 1;
+  color: #999;
+  cursor: pointer;
+  padding: 0;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: background-color 0.2s;
+}
+
+.bs-translator-close:hover {
+  background-color: #f0f0f0;
+  color: #333;
+}
+
+.bs-translator-overlay-body {
+  margin-bottom: 12px;
+}
+
+.bs-translator-label {
+  font-size: 12px;
+  color: #666;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.bs-translator-translation {
+  font-size: 15px;
+  color: #333;
+  line-height: 1.5;
+  padding: 12px;
+  background-color: #f8f9fa;
+  border-radius: 4px;
+  border-left: 3px solid #28a745;
+}
+
+.bs-translator-overlay-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.bs-translator-copy {
+  background-color: #007bff;
+  color: white;
+  border: none;
+  padding: 8px 16px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 0.2s;
+}
+
+.bs-translator-copy:hover {
+  background-color: #0056b3;
+}
+
+.bs-translator-copy:active {
+  transform: scale(0.98);
+}
+
+/* Highlight styles (injected by text-highlighter.js) */
+.bs-jargon-highlight {
+  background-color: #fff3cd;
+  border-bottom: 2px dashed #ffc107;
+  cursor: help;
+  position: relative;
+  transition: background-color 0.2s;
+}
+
+.bs-jargon-highlight:hover {
+  background-color: #ffe69c;
+}
+
+/* Hover Tooltip Styles */
+.bs-hover-tooltip {
+  position: absolute;
+  background-color: #333;
+  color: #fff;
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  max-width: 300px;
+  z-index: 10000;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+  animation: bs-tooltip-fade-in 0.2s ease-out;
+  word-wrap: break-word;
+  line-height: 1.4;
+}
+
+@keyframes bs-tooltip-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.bs-hover-tooltip-arrow {
+  position: absolute;
+  width: 0;
+  height: 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 6px solid #333;
+  pointer-events: none;
+}
+
+.bs-jargon-highlight.bs-jargon-active {
+  background-color: #ffc107;
+  border-bottom: 2px solid #ff9800;
+}
+

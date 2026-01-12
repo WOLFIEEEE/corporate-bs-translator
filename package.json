@@ -1,7 +1,7 @@
 {
-  "name": "shame-clock-extension",
+  "name": "corporate-bs-translator",
   "version": "1.0.0",
-  "description": "Tracks time on time-wasting sites with AI-generated guilt trips",
+  "description": "Translates corporate jargon to plain English - 100% free, local AI",
   "scripts": {
     "build": "webpack --mode production",
     "dev": "webpack --mode development --watch",
@@ -15,8 +15,11 @@
   },
   "keywords": [
     "productivity",
-    "time-tracking",
-    "browser-extension"
+    "translation",
+    "jargon",
+    "plain-english",
+    "browser-extension",
+    "local-ai"
   ],
   "author": "",
   "license": "MIT",

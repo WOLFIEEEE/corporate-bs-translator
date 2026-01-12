@@ -1,350 +1,356 @@
-// Popup UI logic
-import { showLoading, hideLoading, showSuccess, showError, showInfo, createEmptyState, showStatusIndicator } from '../utils/ui-helpers.js';
+// Popup UI logic for Corporate BS Translator
+import { showSuccess, showError, showInfo } from '../utils/ui-helpers.js';
+import { getAllDictionaries, findJargonInText } from '../utils/dictionary.js';
 
 const browserAPI = typeof chrome !== 'undefined' && chrome.runtime ? chrome : browser;
 
 // State
-let isPaused = false;
-let hasGoals = false;
-let focusSessionActive = false;
-let isLoading = false;
+let translationHistory = [];
 
-// Format time for summary display
-function formatTime(ms) {
-  const minutes = Math.floor(ms / 60000);
-  const hours = Math.floor(minutes / 60);
-  
-  if (hours > 0) {
-    return `${hours}h ${minutes % 60}m`;
-  }
-  return `${minutes}m`;
-}
-
-// Format time for live session display (detailed)
-function formatLiveTime(ms) {
-  const seconds = Math.floor((ms % 60000) / 1000);
-  const minutes = Math.floor(ms / 60000);
-  const hours = Math.floor(minutes / 60);
-  
-  if (hours > 0) {
-    return `${hours}h ${minutes % 60}m ${seconds}s`;
-  }
-  return `${minutes}m ${seconds}s`;
-}
-
-// Show toast message (using ui-helpers)
-function showToast(message, type = 'info') {
-  // Use the imported showToast from ui-helpers
-  if (type === 'success') {
-    showSuccess(message);
-  } else if (type === 'error') {
-    showError(message);
-  } else {
-    showInfo(message);
-  }
-}
-
-// Check if onboarding is needed
-async function checkOnboarding() {
+// Load config and stats
+async function loadConfig() {
   try {
-    const welcomeScreen = document.getElementById('welcome-screen');
-    const mainApp = document.getElementById('main-app');
-    
     const response = await browserAPI.runtime.sendMessage({ action: 'getConfig' });
-    const config = response.config || {};
-    
-    // Check onboarding state
-    const onboardingResponse = await browserAPI.runtime.sendMessage({ action: 'getOnboardingState' });
-    const onboardingState = onboardingResponse.state;
-    
-    if (onboardingState && !onboardingState.completed && !onboardingState.skipped) {
-      welcomeScreen.classList.add('show');
-      mainApp.style.display = 'none';
-    } else {
-      welcomeScreen.classList.remove('show');
-      mainApp.style.display = 'block';
-    }
+    return response.config || {};
   } catch (error) {
-    // If error, show main app
-    const welcomeScreen = document.getElementById('welcome-screen');
-    const mainApp = document.getElementById('main-app');
-    welcomeScreen.classList.remove('show');
-    mainApp.style.display = 'block';
+    console.error('Error loading config:', error);
+    return {};
   }
 }
 
-// Update pause/resume UI
-function updatePauseUI(paused) {
-  isPaused = paused;
-  const pauseBtn = document.getElementById('pause-btn');
-  const pauseIcon = document.getElementById('pause-icon');
-  const playIcon = document.getElementById('play-icon');
-  const pausedBanner = document.getElementById('paused-banner');
-  
-  if (paused) {
-    pauseIcon.style.display = 'none';
-    playIcon.style.display = 'block';
-    pauseBtn.title = 'Resume Tracking';
-    pausedBanner.style.display = 'flex';
-  } else {
-    pauseIcon.style.display = 'block';
-    playIcon.style.display = 'none';
-    pauseBtn.title = 'Pause Tracking';
-    pausedBanner.style.display = 'none';
-  }
-}
-
-// Toggle pause/resume
-async function togglePause() {
-  try {
-    const pauseBtn = document.getElementById('pause-btn');
-    pauseBtn.disabled = true;
-    
-    const newState = !isPaused;
-    await browserAPI.runtime.sendMessage({ 
-      action: newState ? 'pauseTracking' : 'resumeTracking' 
-    });
-    updatePauseUI(newState);
-    
-    // Update status indicator
-    const statusContainer = document.querySelector('.app-header');
-    if (statusContainer) {
-      showStatusIndicator(newState ? 'paused' : 'active', statusContainer);
-    }
-    
-    showSuccess(newState ? 'Tracking paused' : 'Tracking resumed');
-    pauseBtn.disabled = false;
-  } catch (error) {
-    console.error('Error toggling pause:', error);
-    showError('Failed to update tracking state');
-    document.getElementById('pause-btn').disabled = false;
-  }
-}
-
-// Load goal progress
-async function loadGoalProgress() {
-  try {
-    const response = await browserAPI.runtime.sendMessage({ action: 'getGoalProgress' });
-    const progress = response.progress;
-    
-    if (progress && progress.length > 0) {
-      const primaryGoal = progress[0]; // Show first active goal
-      hasGoals = true;
-      
-      const section = document.getElementById('goal-progress-section');
-      const percentage = document.getElementById('goal-percentage');
-      const progressBar = document.getElementById('goal-progress-bar');
-      const current = document.getElementById('goal-current');
-      const target = document.getElementById('goal-target');
-      
-      section.style.display = 'block';
-      percentage.textContent = `${Math.round(primaryGoal.percentage)}%`;
-      progressBar.style.width = `${Math.min(100, primaryGoal.percentage)}%`;
-      current.textContent = primaryGoal.formatted.current;
-      target.textContent = `/ ${primaryGoal.formatted.target}`;
-      
-      // Update color based on progress
-      if (primaryGoal.exceeded) {
-        progressBar.classList.add('exceeded');
-        percentage.classList.add('exceeded');
-      } else if (primaryGoal.percentage >= 80) {
-        progressBar.classList.add('warning');
-        percentage.classList.add('warning');
-      } else {
-        progressBar.classList.remove('exceeded', 'warning');
-        percentage.classList.remove('exceeded', 'warning');
-      }
-    } else {
-      document.getElementById('goal-progress-section').style.display = 'none';
-    }
-  } catch (error) {
-    // Goals not available
-    document.getElementById('goal-progress-section').style.display = 'none';
-  }
-}
-
-// Load and display stats
+// Load today's stats
 async function loadStats() {
-  if (isLoading) return; // Prevent concurrent loads
-  
   try {
-    isLoading = true;
-    const sitesList = document.getElementById('sites-list');
-    
-    // Show loading state only if list is empty
-    if (!sitesList.querySelector('.activity-item') && !sitesList.querySelector('.loading-spinner')) {
-      showLoading(sitesList, 'Loading your stats...');
-    }
-    
-    // Get config to check pause state
-    const configResponse = await browserAPI.runtime.sendMessage({ action: 'getConfig' });
-    const config = configResponse.config || {};
-    updatePauseUI(config.trackingPaused || false);
-    
-    // Show status indicator
-    const statusContainer = document.querySelector('.app-header');
-    if (statusContainer && !config.trackingPaused) {
-      showStatusIndicator('active', statusContainer);
-    } else if (statusContainer) {
-      showStatusIndicator('paused', statusContainer);
-    }
-    
-    // Get today's stats
-    const response = await browserAPI.runtime.sendMessage({ action: 'getTodayStats' });
-    const stats = response.stats || [];
-    
-    hideLoading(sitesList);
-    
-    // Calculate total time
-    const totalTimeMs = stats.reduce((sum, stat) => sum + stat.timeSpent, 0);
-    document.getElementById('total-time').textContent = formatTime(totalTimeMs);
-    document.getElementById('tracked-count').textContent = stats.length;
-    
-    // Display sites list
-    if (stats.length === 0) {
-      const emptyState = createEmptyState({
-        icon: '☕',
-        title: 'No distractions yet',
-        message: 'Visit a tracked site (like YouTube or Reddit) to start tracking your time. We\'ll help you stay mindful!',
-        actionText: 'Open Settings',
-        actionCallback: () => {
-          browserAPI.runtime.openOptionsPage();
-        }
-      });
-      sitesList.innerHTML = '';
-      sitesList.appendChild(emptyState);
-    } else {
-      sitesList.innerHTML = stats.map(stat => {
-        const domain = stat.domain;
-        const faviconUrl = `https://www.google.com/s2/favicons?domain=${domain}&sz=32`;
-        return `
-          <div class="activity-item">
-            <div class="site-info">
-              <img src="${faviconUrl}" class="site-icon" alt="" onerror="this.style.display='none'">
-              <span class="site-name">${escapeHtml(domain)}</span>
-            </div>
-            <span class="site-duration">${stat.formatted}</span>
-          </div>
-        `;
-      }).join('');
-    }
-    
-    // Check current active tab for live session
-    const tabs = await browserAPI.tabs.query({ active: true, currentWindow: true });
-    if (tabs.length > 0) {
-      const tab = tabs[0];
-      if (tab.url) {
-        const response = await browserAPI.runtime.sendMessage({
-          action: 'isTrackedSite',
-          url: tab.url
-        });
-        
-        const currentSection = document.getElementById('current-site-section');
-        if (response.tracked && !isPaused) {
-          const domain = new URL(tab.url).hostname.replace(/^www\./, '');
-          const timeResponse = await browserAPI.runtime.sendMessage({
-            action: 'getTimeSpent',
-            domain: domain
-          });
-          
-          document.getElementById('current-site-name').textContent = domain;
-          document.getElementById('current-site-time').textContent = formatLiveTime(timeResponse.timeSpent || 0);
-          currentSection.style.display = 'flex';
-        } else {
-          currentSection.style.display = 'none';
-        }
-      }
-    }
-    
-    // Load goal progress
-    await loadGoalProgress();
-    
-    isLoading = false;
+    const today = new Date().toISOString().split('T')[0];
+    const result = await browserAPI.storage.local.get(`usageStats_${today}`);
+    const count = result[`usageStats_${today}`] || 0;
+    document.getElementById('today-count').textContent = count;
   } catch (error) {
     console.error('Error loading stats:', error);
-    isLoading = false;
-    
-    const sitesList = document.getElementById('sites-list');
-    hideLoading(sitesList);
-    
-    // Show error state
-    const errorState = createEmptyState({
-      icon: '⚠️',
-      title: 'Unable to load stats',
-      message: 'There was an error loading your statistics. Please try refreshing or check if the extension is enabled.',
-      actionText: 'Reload',
-      actionCallback: () => {
-        loadStats();
-      }
-    });
-    sitesList.innerHTML = '';
-    sitesList.appendChild(errorState);
-    
-    showError('Failed to load statistics. Please try again.');
   }
 }
 
-// Load focus session status
-async function loadFocusStatus() {
+// Get highlight count from current page
+async function getPageHighlightCount() {
   try {
-    const response = await browserAPI.runtime.sendMessage({ action: 'getFocusStatus' });
-    const status = response.status;
+    const tabs = await browserAPI.tabs.query({ active: true, currentWindow: true });
+    if (tabs.length === 0) return 0;
     
-    if (status && status.active) {
-      focusSessionActive = true;
-      document.getElementById('focus-section').style.display = 'block';
-      document.getElementById('focus-timer').textContent = status.formatted.remaining;
-      document.getElementById('focus-start-btn').style.display = 'none';
-      document.getElementById('focus-stop-btn').style.display = 'inline-flex';
+    const response = await browserAPI.tabs.sendMessage(tabs[0].id, {
+      action: 'getHighlightCount'
+    });
+    return response?.count || 0;
+  } catch (error) {
+    return 0;
+  }
+}
+
+// Translate text (returns translated text)
+async function translateText(text, showUI = true) {
+  if (!text || text.trim().length === 0) {
+    if (showUI) {
+      showError('Please enter some text to translate');
+    }
+    return null;
+  }
+  
+  try {
+    const config = await loadConfig();
+    const useAI = config.aiEnabled !== false;
+    
+    const dictionary = await getAllDictionaries();
+    const matches = findJargonInText(text, dictionary);
+    
+    if (matches.length === 0) {
+      if (showUI) {
+        showInfo('No jargon found in the text');
+      }
+      return null;
+    }
+    
+    let translated;
+    
+    // Use AI for complex sentences if enabled
+    if (useAI && (matches.length > 1 || text.length > 50)) {
+      try {
+        const { translateWithAI } = await import('../ai/bs-translator.js');
+        translated = await translateWithAI(text, dictionary);
+      } catch (error) {
+        console.warn('AI translation failed, using dictionary:', error);
+        // Fallback to dictionary
+        translated = translateWithDictionary(text, matches);
+      }
     } else {
-      focusSessionActive = false;
-      document.getElementById('focus-start-btn').style.display = 'inline-flex';
-      document.getElementById('focus-stop-btn').style.display = 'none';
+      // Use dictionary-based translation
+      translated = translateWithDictionary(text, matches);
+    }
+    
+    if (showUI) {
+      // Show result
+      const resultDiv = document.getElementById('translate-result');
+      const outputDiv = document.getElementById('translate-output');
+      outputDiv.textContent = translated;
+      resultDiv.style.display = 'block';
+      
+      // Save to history
+      saveToHistory(text, translated, matches);
+      
+      // Update stats
+      const today = new Date().toISOString().split('T')[0];
+      const stats = await browserAPI.storage.local.get(`usageStats_${today}`);
+      const count = (stats[`usageStats_${today}`] || 0) + 1;
+      await browserAPI.storage.local.set({ [`usageStats_${today}`]: count });
+      document.getElementById('today-count').textContent = count;
+      
+      showSuccess('Translation complete!');
+    }
+    
+    return translated;
+  } catch (error) {
+    console.error('Error translating:', error);
+    if (showUI) {
+      showError('Failed to translate text');
+    }
+    return null;
+  }
+}
+
+// Dictionary-based translation helper
+function translateWithDictionary(text, matches) {
+  let translated = text;
+  matches.reverse().forEach(match => {
+    const before = translated.substring(0, match.position);
+    const after = translated.substring(match.position + match.length);
+    translated = `${before}${match.translation}${after}`;
+  });
+  return translated;
+}
+
+// Save translation to history
+async function saveToHistory(original, translated, matches) {
+  const entry = {
+    original,
+    translated,
+    matches: matches.length,
+    timestamp: Date.now()
+  };
+  
+  translationHistory.unshift(entry);
+  if (translationHistory.length > 10) {
+    translationHistory = translationHistory.slice(0, 10);
+  }
+  
+  // Save to storage
+  try {
+    await browserAPI.storage.local.set({ translationHistory });
+    displayHistory();
+  } catch (error) {
+    console.error('Error saving history:', error);
+  }
+}
+
+// Display history
+function displayHistory() {
+  const historySection = document.getElementById('history-section');
+  const historyList = document.getElementById('history-list');
+  
+  if (translationHistory.length === 0) {
+    historySection.style.display = 'none';
+    return;
+  }
+  
+  historySection.style.display = 'block';
+  historyList.innerHTML = translationHistory.map((entry, index) => {
+    const date = new Date(entry.timestamp);
+    return `
+      <div class="history-item">
+        <div class="history-header">
+          <span class="history-date">${date.toLocaleTimeString()}</span>
+          <span class="history-matches">${entry.matches} jargon${entry.matches !== 1 ? 's' : ''}</span>
+        </div>
+        <div class="history-original">${escapeHtml(entry.original.substring(0, 100))}${entry.original.length > 100 ? '...' : ''}</div>
+        <div class="history-translated">${escapeHtml(entry.translated.substring(0, 100))}${entry.translated.length > 100 ? '...' : ''}</div>
+        <button class="btn btn-small btn-link" onclick="viewHistoryItem(${index})">View Full</button>
+      </div>
+    `;
+  }).join('');
+}
+
+// View full history item
+window.viewHistoryItem = function(index) {
+  const entry = translationHistory[index];
+  if (!entry) return;
+  
+  document.getElementById('translate-input').value = entry.original;
+  document.getElementById('translate-output').textContent = entry.translated;
+  document.getElementById('translate-result').style.display = 'block';
+};
+
+// Copy result
+function copyResult() {
+  const output = document.getElementById('translate-output').textContent;
+  navigator.clipboard.writeText(output).then(() => {
+    showSuccess('Copied to clipboard!');
+    const btn = document.getElementById('copy-result-btn');
+    btn.textContent = 'Copied!';
+    setTimeout(() => {
+      btn.textContent = 'Copy';
+    }, 2000);
+  }).catch(err => {
+    showError('Failed to copy');
+  });
+}
+
+// Highlight page
+async function highlightPage() {
+  try {
+    const tabs = await browserAPI.tabs.query({ active: true, currentWindow: true });
+    if (tabs.length === 0) {
+      showError('No active tab found');
+      return;
+    }
+    
+    await browserAPI.tabs.sendMessage(tabs[0].id, {
+      action: 'highlightPage'
+    });
+    
+    showSuccess('Page highlighted!');
+    
+    // Update highlight count
+    setTimeout(async () => {
+      const count = await getPageHighlightCount();
+      document.getElementById('page-highlights').textContent = count;
+    }, 1000);
+  } catch (error) {
+    console.error('Error highlighting page:', error);
+    showError('Failed to highlight page. Make sure you\'re on a valid webpage.');
+  }
+}
+
+// Remove highlights
+async function removeHighlights() {
+  try {
+    const tabs = await browserAPI.tabs.query({ active: true, currentWindow: true });
+    if (tabs.length === 0) {
+      showError('No active tab found');
+      return;
+    }
+    
+    await browserAPI.tabs.sendMessage(tabs[0].id, {
+      action: 'removeHighlights'
+    });
+    
+    showSuccess('Highlights removed!');
+    document.getElementById('page-highlights').textContent = '0';
+  } catch (error) {
+    console.error('Error removing highlights:', error);
+    showError('Failed to remove highlights');
+  }
+}
+
+// Bulk translate selected text
+let bulkTranslatedText = '';
+let bulkOriginalText = '';
+
+async function bulkTranslateSelected() {
+  try {
+    const tabs = await browserAPI.tabs.query({ active: true, currentWindow: true });
+    if (tabs.length === 0) {
+      showError('No active tab found');
+      return;
+    }
+    
+    // Get selected text from page
+    const response = await browserAPI.tabs.sendMessage(tabs[0].id, {
+      action: 'getSelectedText'
+    });
+    
+    if (!response || !response.text || response.text.trim().length === 0) {
+      showError('Please select some text on the page first');
+      return;
+    }
+    
+    bulkOriginalText = response.text;
+    
+    // Translate the selected text (without showing UI)
+    const translated = await translateText(bulkOriginalText, false);
+    if (translated) {
+      bulkTranslatedText = translated;
+      
+      // Show result
+      const resultDiv = document.getElementById('bulk-result');
+      const outputDiv = document.getElementById('bulk-output');
+      outputDiv.textContent = bulkTranslatedText;
+      resultDiv.style.display = 'block';
+      
+      // Show replace button
+      document.getElementById('bulk-replace-btn').style.display = 'inline-block';
+      
+      showSuccess('Text translated!');
+    } else {
+      showError('No jargon found in selected text');
     }
   } catch (error) {
-    // Focus sessions not available
-    document.getElementById('focus-section').style.display = 'none';
+    console.error('Error translating selected text:', error);
+    showError('Failed to translate selected text. Make sure text is selected on the page.');
   }
 }
 
-// Start focus session
-async function startFocusSession() {
+// Replace selected text on page
+async function replaceSelectedOnPage() {
+  if (!bulkTranslatedText) {
+    showError('No translated text to replace');
+    return;
+  }
+  
   try {
-    const btn = document.getElementById('focus-start-btn');
-    btn.disabled = true;
-    btn.textContent = 'Starting...';
+    const tabs = await browserAPI.tabs.query({ active: true, currentWindow: true });
+    if (tabs.length === 0) {
+      showError('No active tab found');
+      return;
+    }
     
-    await browserAPI.runtime.sendMessage({ action: 'startFocusSession' });
-    focusSessionActive = true;
-    showSuccess('Focus session started! 🎯');
-    await loadFocusStatus();
+    // Replace text on page
+    const response = await browserAPI.tabs.sendMessage(tabs[0].id, {
+      action: 'replaceSelectedText',
+      original: bulkOriginalText,
+      translated: bulkTranslatedText
+    });
     
-    btn.disabled = false;
+    if (response && response.success) {
+      showSuccess('Text replaced on page!');
+      
+      // Hide result
+      document.getElementById('bulk-result').style.display = 'none';
+      document.getElementById('bulk-replace-btn').style.display = 'none';
+      bulkTranslatedText = '';
+      bulkOriginalText = '';
+    } else {
+      showError('Failed to replace text on page');
+    }
   } catch (error) {
-    console.error('Error starting focus session:', error);
-    showError('Failed to start focus session');
-    document.getElementById('focus-start-btn').disabled = false;
-    document.getElementById('focus-start-btn').textContent = 'Start Focus';
+    console.error('Error replacing text:', error);
+    showError('Failed to replace text on page');
   }
 }
 
-// Stop focus session
-async function stopFocusSession() {
-  try {
-    const btn = document.getElementById('focus-stop-btn');
-    btn.disabled = true;
-    
-    await browserAPI.runtime.sendMessage({ action: 'stopFocusSession' });
-    focusSessionActive = false;
-    showSuccess('Focus session completed! Great work! 🎉');
-    await loadFocusStatus();
-    
-    btn.disabled = false;
-  } catch (error) {
-    console.error('Error stopping focus session:', error);
-    showError('Failed to stop focus session');
-    document.getElementById('focus-stop-btn').disabled = false;
+// Copy bulk translation
+function copyBulkTranslation() {
+  if (!bulkTranslatedText) {
+    showError('No translation to copy');
+    return;
   }
+  
+  navigator.clipboard.writeText(bulkTranslatedText).then(() => {
+    showSuccess('Copied to clipboard!');
+    const btn = document.getElementById('bulk-copy-btn');
+    btn.textContent = 'Copied!';
+    setTimeout(() => {
+      btn.textContent = 'Copy';
+    }, 2000);
+  }).catch(err => {
+    showError('Failed to copy');
+  });
 }
 
 // Escape HTML
@@ -355,6 +361,22 @@ function escapeHtml(text) {
 }
 
 // Event listeners
+document.getElementById('translate-btn').addEventListener('click', () => {
+  const input = document.getElementById('translate-input').value;
+  translateText(input, true);
+});
+
+document.getElementById('copy-result-btn').addEventListener('click', copyResult);
+
+document.getElementById('highlight-page-btn').addEventListener('click', highlightPage);
+
+document.getElementById('remove-highlights-btn').addEventListener('click', removeHighlights);
+
+document.getElementById('bulk-translate-btn').addEventListener('click', bulkTranslateSelected);
+document.getElementById('bulk-replace-btn').addEventListener('click', replaceSelectedOnPage);
+document.getElementById('bulk-replace-confirm-btn').addEventListener('click', replaceSelectedOnPage);
+document.getElementById('bulk-copy-btn').addEventListener('click', copyBulkTranslation);
+
 document.getElementById('settings-btn').addEventListener('click', () => {
   browserAPI.runtime.openOptionsPage();
 });
@@ -363,47 +385,29 @@ document.getElementById('view-settings-btn').addEventListener('click', () => {
   browserAPI.runtime.openOptionsPage();
 });
 
-document.getElementById('pause-btn').addEventListener('click', togglePause);
-
-document.getElementById('resume-from-banner').addEventListener('click', () => {
-  if (isPaused) {
-    togglePause();
+// Enter key to translate
+document.getElementById('translate-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.ctrlKey) {
+    translateText(e.target.value);
   }
 });
-
-// Welcome screen buttons
-document.getElementById('welcome-setup-btn').addEventListener('click', () => {
-  browserAPI.runtime.openOptionsPage();
-  window.close();
-});
-
-document.getElementById('welcome-skip-btn').addEventListener('click', async () => {
-  try {
-    await browserAPI.runtime.sendMessage({ action: 'skipOnboarding' });
-    const welcomeScreen = document.getElementById('welcome-screen');
-    const mainApp = document.getElementById('main-app');
-    welcomeScreen.classList.remove('show');
-    mainApp.style.display = 'block';
-  } catch (error) {
-    console.error('Error skipping onboarding:', error);
-  }
-});
-
-// Focus session buttons
-document.getElementById('focus-start-btn').addEventListener('click', startFocusSession);
-document.getElementById('focus-stop-btn').addEventListener('click', stopFocusSession);
 
 // Initialize
 async function init() {
-  await checkOnboarding();
   await loadStats();
-  await loadFocusStatus();
+  
+  // Load history
+  try {
+    const result = await browserAPI.storage.local.get('translationHistory');
+    translationHistory = result.translationHistory || [];
+    displayHistory();
+  } catch (error) {
+    console.error('Error loading history:', error);
+  }
+  
+  // Get page highlight count
+  const count = await getPageHighlightCount();
+  document.getElementById('page-highlights').textContent = count;
 }
 
 init();
-
-// Refresh stats every second for live timer feeling
-setInterval(loadStats, 1000);
-
-// Refresh focus status every second
-setInterval(loadFocusStatus, 1000);

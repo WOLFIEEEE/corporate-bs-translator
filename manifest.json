@@ -1,12 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "Shame Clock",
+  "name": "Corporate BS Translator",
   "version": "1.0.0",
-  "description": "Tracks time on time-wasting sites with AI-generated guilt trips from your future self, mom, or historical figures",
+  "description": "Translates corporate jargon to plain English - 100% free, local AI",
   "permissions": [
-    "tabs",
     "storage",
-    "notifications",
     "activeTab"
   ],
   "host_permissions": [
@@ -39,7 +37,10 @@
   },
   "web_accessible_resources": [
     {
-      "resources": ["content/popup-overlay.css"],
+      "resources": [
+        "content/translator-overlay.css",
+        "data/jargon-dictionary.json"
+      ],
       "matches": ["<all_urls>"]
     }
   ],
@@ -48,12 +49,8 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "shame-clock@extension",
-      "strict_min_version": "109.0",
-      "data_collection_permissions": {
-        "required": ["domain_names", "time_tracking"],
-        "optional": []
-      }
+      "id": "corporate-bs-translator@extension",
+      "strict_min_version": "109.0"
     }
   }
 }
